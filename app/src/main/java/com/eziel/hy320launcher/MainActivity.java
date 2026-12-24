@@ -100,33 +100,39 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(0, 0, 0, dp(10));
 
-        TextView home = navItem("⌂  Início", true);
-        header.addView(home);
-        TextView apps = navItem("▦  Apps", false);
-        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-2, dp(48));
-        navParams.leftMargin = dp(24);
-        header.addView(apps, navParams);
+        TextView input = navItem("▣  INPUT", false);
+        input.setOnClickListener(v -> showInputMenu());
+        header.addView(input, new LinearLayout.LayoutParams(-2, dp(48)));
 
-        TextView settings = navItem("⚙  Configurações", false);
-        navParams = new LinearLayout.LayoutParams(-2, dp(48));
-        navParams.leftMargin = dp(24);
-        header.addView(settings, navParams);
-        settings.setOnClickListener(v -> openSettings());
+        wifiStatus = navItem("○ Wi-Fi", false);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-2, dp(48));
+        statusLp.leftMargin = dp(16);
+        header.addView(wifiStatus, statusLp);
 
-        TextView about = navItem("ⓘ  Sobre", false);
-        navParams = new LinearLayout.LayoutParams(-2, dp(48));
-        navParams.leftMargin = dp(24);
-        header.addView(about, navParams);
-        about.setOnClickListener(v -> showAbout());
+        bluetoothStatus = navItem("○ Bluetooth", false);
+        statusLp = new LinearLayout.LayoutParams(-2, dp(48));
+        statusLp.leftMargin = dp(10);
+        header.addView(bluetoothStatus, statusLp);
 
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
 
+        TextView settings = navItem("⚙", false);
+        settings.setOnClickListener(v -> openSettings());
+        header.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView about = navItem("ⓘ", false);
+        about.setOnClickListener(v -> showAbout());
+        statusLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        statusLp.leftMargin = dp(6);
+        header.addView(about, statusLp);
+
         clock = new TextView(this);
         clock.setTextColor(Color.WHITE);
-        clock.setTextSize(19);
+        clock.setTextSize(20);
         clock.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        header.addView(clock);
+        statusLp = new LinearLayout.LayoutParams(-2, dp(48));
+        statusLp.leftMargin = dp(18);
+        header.addView(clock, statusLp);
         page.addView(header, new LinearLayout.LayoutParams(-1, dp(58)));
 
         selectedAppName = sectionTitle("Selecione um aplicativo");
@@ -146,7 +152,7 @@ public class MainActivity extends Activity {
         favoritesRow.setOrientation(LinearLayout.HORIZONTAL);
         favoritesRow.setGravity(Gravity.CENTER_VERTICAL);
         horizontal.addView(favoritesRow);
-        page.addView(horizontal, new LinearLayout.LayoutParams(-1, dp(176)));
+        page.addView(horizontal, new LinearLayout.LayoutParams(-1, dp(204)));
 
         TextView allTitle = sectionTitle("▦  Todos os Aplicativos");
         sectionParams = new LinearLayout.LayoutParams(-1, -2);
@@ -237,7 +243,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < favorites.size(); i++) {
             ResolveInfo info = favorites.get(i);
             LinearLayout card = createAppCard(info, true, i == 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(164), dp(160));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(218), dp(190));
             lp.rightMargin = dp(14);
             favoritesRow.addView(card, lp);
         }
@@ -254,11 +260,11 @@ public class MainActivity extends Activity {
                 int index = row * columns + col;
                 if (index >= installedApps.size()) break;
                 LinearLayout tile = createAppCard(installedApps.get(index), false, false);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(132), 1f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(148), 1f);
                 lp.setMargins(dp(4), dp(3), dp(4), dp(8));
                 line.addView(tile, lp);
             }
-            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(140)));
+            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(156)));
         }
 
         if (installedApps.isEmpty()) {
@@ -288,7 +294,7 @@ public class MainActivity extends Activity {
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setAdjustViewBounds(true);
         icon.setBackground(roundRect(iconBackdrop(appIcon), 18, Color.TRANSPARENT, 0));
-        int iconSize = large ? 90 : 72;
+        int iconSize = large ? 116 : 82;
         LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(iconSize), dp(iconSize));
         iconLp.gravity = Gravity.CENTER;
         card.addView(icon, iconLp);
