@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(58), dp(24), dp(58), dp(34));
+        page.setPadding(dp(58), dp(24), dp(58), dp(190));
         scroll.addView(page, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout header = new LinearLayout(this);
@@ -167,21 +167,9 @@ public class MainActivity extends Activity {
         selectedAppName.setSingleLine(true);
         selectedAppName.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, dp(58));
-        titleLp.topMargin = dp(105);
+        titleLp.topMargin = dp(48);
         titleLp.bottomMargin = dp(18);
         page.addView(selectedAppName, titleLp);
-
-        HorizontalScrollView favScroll = new HorizontalScrollView(this);
-        favScroll.setHorizontalScrollBarEnabled(false);
-        favScroll.setFillViewport(false);
-        favoritesRow = new LinearLayout(this);
-        favoritesRow.setOrientation(LinearLayout.HORIZONTAL);
-        favoritesRow.setGravity(Gravity.CENTER_VERTICAL);
-        favoritesRow.setPadding(dp(8), dp(8), dp(8), dp(8));
-        favoritesRow.setBackground(roundRect(Color.argb(205, 18, 20, 29), 28, Color.argb(100, 130, 147, 174), 1));
-        favScroll.addView(favoritesRow, new HorizontalScrollView.LayoutParams(-2, dp(150)));
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(-1, dp(166));
-        page.addView(favScroll, favLp);
 
         TextView allLabel = new TextView(this);
         allLabel.setText("Todos os aplicativos");
@@ -189,7 +177,7 @@ public class MainActivity extends Activity {
         allLabel.setTextSize(19);
         allLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
         LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(-1, dp(34));
-        allLp.topMargin = dp(38);
+        allLp.topMargin = dp(30);
         allLp.bottomMargin = dp(10);
         page.addView(allLabel, allLp);
 
@@ -199,6 +187,25 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -1);
         root.addView(scroll, scrollLp);
+
+        // Barra de favoritos fixa na parte inferior, como um dock translúcido.
+        HorizontalScrollView favScroll = new HorizontalScrollView(this);
+        favScroll.setHorizontalScrollBarEnabled(false);
+        favScroll.setFillViewport(false);
+        favoritesRow = new LinearLayout(this);
+        favoritesRow.setOrientation(LinearLayout.HORIZONTAL);
+        favoritesRow.setGravity(Gravity.CENTER_VERTICAL);
+        favoritesRow.setPadding(dp(12), dp(8), dp(12), dp(8));
+        favScroll.addView(favoritesRow, new HorizontalScrollView.LayoutParams(-2, dp(154)));
+        favScroll.setBackground(roundRect(Color.argb(165, 12, 17, 29), 30,
+                Color.argb(85, 130, 160, 205), 1));
+        favScroll.setElevation(dp(18));
+        FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(-1, dp(166), Gravity.BOTTOM);
+        dockLp.leftMargin = dp(58);
+        dockLp.rightMargin = dp(58);
+        dockLp.bottomMargin = dp(22);
+        root.addView(favScroll, dockLp);
+
         setContentView(root);
     }
 
@@ -262,7 +269,7 @@ public class MainActivity extends Activity {
         }
         for (ResolveInfo info : favoriteApps) {
             LinearLayout card = createAppCard(info, true);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(205), dp(126));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(225), dp(136));
             lp.setMargins(dp(6), dp(2), dp(6), dp(2));
             favoritesRow.addView(card, lp);
         }
@@ -278,11 +285,11 @@ public class MainActivity extends Activity {
                 int index = row * columns + col;
                 if (index >= installedApps.size()) break;
                 LinearLayout tile = createAppCard(installedApps.get(index), false);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(148), 1f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(166), 1f);
                 lp.setMargins(dp(6), dp(6), dp(6), dp(6));
                 line.addView(tile, lp);
             }
-            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(160)));
+            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(178)));
         }
         if (installedApps.isEmpty()) {
             TextView empty = new TextView(this);
@@ -315,9 +322,9 @@ public class MainActivity extends Activity {
         icon.setImageDrawable(artwork);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
-                featured ? dp(150) : dp(94), featured ? dp(76) : dp(70), Gravity.CENTER);
+                featured ? dp(170) : dp(112), featured ? dp(86) : dp(82), Gravity.CENTER);
         logoFrame.addView(icon, iconLp);
-        card.addView(logoFrame, new LinearLayout.LayoutParams(featured ? dp(180) : dp(112), featured ? dp(82) : dp(76)));
+        card.addView(logoFrame, new LinearLayout.LayoutParams(featured ? dp(200) : dp(132), featured ? dp(92) : dp(88)));
 
         if (!featured) {
             TextView label = new TextView(this);
