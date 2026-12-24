@@ -44,7 +44,13 @@ public class MainActivity extends Activity {
     private static final int BLACK = Color.rgb(0, 0, 0);
     private static final int SURFACE = Color.rgb(19, 20, 24);
     private static final int BLUE = Color.rgb(0, 153, 255);
-    private TextView clock;\n    private TextView selectedAppName;\n    private TextView wifiStatus;\n    private TextView bluetoothStatus;\n    private final Handler handler = new Handler(Looper.getMainLooper());\n    private final Runnable clockTick = new Runnable() { public void run() { updateClock(); handler.postDelayed(this, 1000); } };\n    private final BroadcastReceiver connectionReceiver = new BroadcastReceiver() { public void onReceive(Context context, Intent intent) { updateConnectionIndicators(); } };
+    private TextView clock;
+    private TextView selectedAppName;
+    private TextView wifiStatus;
+    private TextView bluetoothStatus;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable clockTick = new Runnable() { public void run() { updateClock(); handler.postDelayed(this, 1000); } };
+    private final BroadcastReceiver connectionReceiver = new BroadcastReceiver() { public void onReceive(Context context, Intent intent) { updateConnectionIndicators(); } };
     private LinearLayout favoritesRow;
     private LinearLayout appsGrid;
     private final List<ResolveInfo> installedApps = new ArrayList<>();
