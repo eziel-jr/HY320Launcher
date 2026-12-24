@@ -4,14 +4,18 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -19,7 +23,6 @@ import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -58,7 +61,7 @@ public class MainActivity extends Activity {
         logo.setText("HY320");
         logo.setTextColor(Color.WHITE);
         logo.setTextSize(26);
-        logo.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        logo.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         top.addView(logo, new LinearLayout.LayoutParams(0, -2, 1));
         clock = new TextView(this);
         clock.setTextColor(Color.LTGRAY);
@@ -70,7 +73,7 @@ public class MainActivity extends Activity {
         title.setText("Seus aplicativos");
         title.setTextColor(Color.WHITE);
         title.setTextSize(21);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
         titleParams.topMargin = dp(28);
         titleParams.bottomMargin = dp(14);
@@ -111,7 +114,7 @@ public class MainActivity extends Activity {
         button.setFocusable(true);
         button.setBackground(tileBackground(CARD, false));
         button.setOnFocusChangeListener((v, focused) ->
-            v.setBackground(tileBackground(focused ? Color.rgb(58,58,66) : CARD, focused)));
+            v.setBackground(tileBackground(focused ? Color.rgb(58, 58, 66) : CARD, focused)));
         return button;
     }
 
@@ -142,11 +145,24 @@ public class MainActivity extends Activity {
             tile.setPadding(dp(7), dp(12), dp(7), dp(10));
             tile.setBackground(tileBackground(CARD, false));
 
-            TextView icon = new TextView(this);
-            icon.setGravity(Gravity.CENTER);
-            try { icon.setCompoundDrawablesWithIntrinsicBounds(null, info.loadIcon(pm), null, null); }
-            catch (Exception ignored) { icon.setText("●"); }
-            tile.addView(icon, new LinearLayout.LayoutParams(-1, dp(62)));
+            Drawable appIcon;
+            try {
+                appIcon = info.loadIcon(pm);
+            } catch (Exception ignored) {
+                appIcon = getApplicationInfo().loadIcon(pm);
+            }
+
+            // Use a fitted ImageView instead of a compound drawable so the complete
+            // application logo remains visible, regardless of its original dimensions.
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(appIcon);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            icon.setAdjustViewBounds(true);
+            icon.setPadding(dp(7), dp(7), dp(7), dp(7));
+            icon.setBackground(tileBackground(colorSample(appIcon), false));
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(76), dp(76));
+            iconParams.gravity = Gravity.CENTER_HORIZONTAL;
+            tile.addView(icon, iconParams);
 
             TextView label = new TextView(this);
             label.setText(info.loadLabel(pm));
@@ -155,15 +171,16 @@ public class MainActivity extends Activity {
             label.setGravity(Gravity.CENTER);
             label.setMaxLines(2);
             LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, -2);
-            labelParams.topMargin = dp(7);
+            labelParams.topMargin = dp(9);
             tile.addView(label, labelParams);
 
             tile.setOnFocusChangeListener((v, focused) ->
-                v.setBackground(tileBackground(focused ? Color.rgb(58,58,66) : CARD, focused)));
+                v.setBackground(tileBackground(focused ? Color.rgb(58, 58, 66) : CARD, focused)));
             tile.setOnClickListener(v -> openApp(info.activityInfo.packageName));
+
             GridLayout.LayoutParams params = new GridLayout.LayoutParams();
             params.width = 0;
-            params.height = dp(130);
+            params.height = dp(142);
             params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
             params.setMargins(dp(6), dp(6), dp(6), dp(6));
             grid.addView(tile, params);
@@ -178,6 +195,38 @@ public class MainActivity extends Activity {
         } else {
             grid.getChildAt(0).requestFocus();
         }
+    }
+
+    // Estimate the logo's own dominant/average color for its rounded icon backdrop.
+    // Transparent pixels are ignored so transparent logos blend naturally.
+    private int colorSample(Drawable drawable) {
+        int width = 32;
+        int height = 32;
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        int oldLeft = drawable.getBounds().left;
+        int oldTop = drawable.getBounds().top;
+        int oldRight = drawable.getBounds().right;
+        int oldBottom = drawable.getBounds().bottom;
+        drawable.setBounds(0, 0, width, height);
+        drawable.draw(canvas);
+        drawable.setBounds(oldLeft, oldTop, oldRight, oldBottom);
+
+        long red = 0, green = 0, blue = 0, count = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int pixel = bitmap.getPixel(x, y);
+                if (Color.alpha(pixel) > 100) {
+                    red += Color.red(pixel);
+                    green += Color.green(pixel);
+                    blue += Color.blue(pixel);
+                    count++;
+                }
+            }
+        }
+        bitmap.recycle();
+        if (count == 0) return CARD;
+        return Color.rgb((int)(red / count), (int)(green / count), (int)(blue / count));
     }
 
     private void openApp(String packageName) {
