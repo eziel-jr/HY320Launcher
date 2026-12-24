@@ -1,6 +1,18 @@
 package com.eziel.hy320launcher;
 
 import android.app.Activity;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -32,7 +44,7 @@ public class MainActivity extends Activity {
     private static final int BLACK = Color.rgb(0, 0, 0);
     private static final int SURFACE = Color.rgb(19, 20, 24);
     private static final int BLUE = Color.rgb(0, 153, 255);
-    private TextView clock;
+    private TextView clock;\n    private TextView selectedAppName;\n    private TextView wifiStatus;\n    private TextView bluetoothStatus;\n    private final Handler handler = new Handler(Looper.getMainLooper());\n    private final Runnable clockTick = new Runnable() { public void run() { updateClock(); handler.postDelayed(this, 1000); } };\n    private final BroadcastReceiver connectionReceiver = new BroadcastReceiver() { public void onReceive(Context context, Intent intent) { updateConnectionIndicators(); } };
     private LinearLayout favoritesRow;
     private LinearLayout appsGrid;
     private final List<ResolveInfo> installedApps = new ArrayList<>();
@@ -97,6 +109,11 @@ public class MainActivity extends Activity {
         header.addView(clock);
         page.addView(header, new LinearLayout.LayoutParams(-1, dp(58)));
 
+        selectedAppName = sectionTitle("Selecione um aplicativo");
+        selectedAppName.setTextSize(31);
+        LinearLayout.LayoutParams selectedLp = new LinearLayout.LayoutParams(-1, dp(48));
+        selectedLp.topMargin = dp(12);
+        page.addView(selectedAppName, selectedLp);
         TextView favoriteTitle = sectionTitle("★  Favoritos");
         LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(-1, -2);
         sectionParams.topMargin = dp(15);
@@ -313,6 +330,70 @@ public class MainActivity extends Activity {
     private void openApp(String packageName) {
         Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
         if (intent != null) startActivity(intent);
+    }
+
+    private void showInputMenu() {
+        String[] inputs = {"USB", "HDMI"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Selecionar entrada")
+                .setItems(inputs, (dialog, which) -> {
+                    if (which == 0) openUsb();
+                    else openHdmi();
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void openUsb() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.setType("*/*");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir o conteúdo USB.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openHdmi() {
+        String[] actions = {"android.settings.HDMI_SETTINGS", "android.settings.DISPLAY_SETTINGS"};
+        for (String action : actions) {
+            try {
+                Intent intent = new Intent(action);
+                if (intent.resolveActivity(getPackageManager()) != null) {
+                    startActivity(intent);
+                    return;
+                }
+            } catch (Exception ignored) { }
+        }
+        Toast.makeText(this, "A troca para HDMI depende do seletor de entrada do firmware. Use o botão Source/Input do projetor.", Toast.LENGTH_LONG).show();
+    }
+
+    private void updateConnectionIndicators() {
+        if (wifiStatus != null) {
+            boolean connected = false;
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                Network network = cm.getActiveNetwork();
+                NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+                connected = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+            } catch (Exception ignored) { }
+            wifiStatus.setText(connected ? "● Wi-Fi" : "○ Wi-Fi");
+            wifiStatus.setTextColor(connected ? Color.rgb(74, 210, 130) : Color.rgb(145, 145, 150));
+        }
+        if (bluetoothStatus != null) {
+            boolean enabled = false;
+            boolean connected = false;
+            try {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                enabled = adapter != null && adapter.isEnabled();
+                if (enabled) {
+                    connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
+                            || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED;
+                }
+            } catch (Exception ignored) { }
+            bluetoothStatus.setText(connected ? "● Bluetooth" : enabled ? "◐ Bluetooth" : "○ Bluetooth");
+            bluetoothStatus.setTextColor(connected ? Color.rgb(74, 210, 130) :
+                    enabled ? Color.rgb(245, 190, 70) : Color.rgb(145, 145, 150));
+        }
     }
 
     private void openSettings() {
