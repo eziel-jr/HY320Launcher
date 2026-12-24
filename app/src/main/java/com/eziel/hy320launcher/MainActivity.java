@@ -13,8 +13,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -24,20 +23,26 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
-    private static final int BG = Color.rgb(5, 5, 7);
-    private static final int CARD = Color.rgb(25, 25, 30);
-    private GridLayout grid;
+    private static final int BLACK = Color.rgb(0, 0, 0);
+    private static final int SURFACE = Color.rgb(19, 20, 24);
+    private static final int BLUE = Color.rgb(0, 153, 255);
     private TextView clock;
+    private LinearLayout favoritesRow;
+    private LinearLayout appsGrid;
     private final List<ResolveInfo> installedApps = new ArrayList<>();
+    private final List<ResolveInfo> favorites = new ArrayList<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
+        getWindow().setStatusBarColor(BLACK);
+        getWindow().setNavigationBarColor(BLACK);
+        getWindow().getDecorView().setSystemUiVisibility(0);
         createUi();
         refreshApps();
         updateClock();
@@ -45,188 +50,264 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (grid != null) refreshApps();
+        if (appsGrid != null) refreshApps();
         updateClock();
     }
 
     private void createUi() {
+        ScrollView pageScroll = new ScrollView(this);
+        pageScroll.setFillViewport(true);
+        pageScroll.setBackgroundColor(BLACK);
+
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(30), dp(22), dp(30), dp(18));
-        page.setBackgroundColor(BG);
+        page.setPadding(dp(34), dp(18), dp(34), dp(24));
+        pageScroll.addView(page);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView logo = new TextView(this);
-        logo.setText("HY320");
-        logo.setTextColor(Color.WHITE);
-        logo.setTextSize(26);
-        logo.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        top.addView(logo, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0, 0, 0, dp(10));
+
+        TextView home = navItem("⌂  Início", true);
+        header.addView(home);
+        TextView apps = navItem("▦  Apps", false);
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(-2, dp(48));
+        navParams.leftMargin = dp(24);
+        header.addView(apps, navParams);
+
+        TextView settings = navItem("⚙  Configurações", false);
+        navParams = new LinearLayout.LayoutParams(-2, dp(48));
+        navParams.leftMargin = dp(24);
+        header.addView(settings, navParams);
+        settings.setOnClickListener(v -> openSettings());
+
+        TextView about = navItem("ⓘ  Sobre", false);
+        navParams = new LinearLayout.LayoutParams(-2, dp(48));
+        navParams.leftMargin = dp(24);
+        header.addView(about, navParams);
+        about.setOnClickListener(v -> showAbout());
+
+        View spacer = new View(this);
+        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+
         clock = new TextView(this);
-        clock.setTextColor(Color.LTGRAY);
-        clock.setTextSize(15);
-        top.addView(clock);
-        page.addView(top);
+        clock.setTextColor(Color.WHITE);
+        clock.setTextSize(19);
+        clock.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        header.addView(clock);
+        page.addView(header, new LinearLayout.LayoutParams(-1, dp(58)));
 
-        TextView title = new TextView(this);
-        title.setText("Seus aplicativos");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(21);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.topMargin = dp(28);
-        titleParams.bottomMargin = dp(14);
-        page.addView(title, titleParams);
+        TextView favoriteTitle = sectionTitle("★  Favoritos");
+        LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(-1, -2);
+        sectionParams.topMargin = dp(15);
+        sectionParams.bottomMargin = dp(12);
+        page.addView(favoriteTitle, sectionParams);
 
-        ScrollView scroll = new ScrollView(this);
-        grid = new GridLayout(this);
-        grid.setColumnCount(4);
-        scroll.addView(grid);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        HorizontalScrollView horizontal = new HorizontalScrollView(this);
+        horizontal.setHorizontalScrollBarEnabled(false);
+        favoritesRow = new LinearLayout(this);
+        favoritesRow.setOrientation(LinearLayout.HORIZONTAL);
+        favoritesRow.setGravity(Gravity.CENTER_VERTICAL);
+        horizontal.addView(favoritesRow);
+        page.addView(horizontal, new LinearLayout.LayoutParams(-1, dp(176)));
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(Gravity.CENTER_VERTICAL);
-        TextView refresh = actionButton("↻  Atualizar");
+        TextView allTitle = sectionTitle("▦  Todos os Aplicativos");
+        sectionParams = new LinearLayout.LayoutParams(-1, -2);
+        sectionParams.topMargin = dp(24);
+        sectionParams.bottomMargin = dp(12);
+        page.addView(allTitle, sectionParams);
+
+        appsGrid = new LinearLayout(this);
+        appsGrid.setOrientation(LinearLayout.VERTICAL);
+        page.addView(appsGrid, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        TextView refresh = navItem("↻  Atualizar aplicativos", false);
         refresh.setOnClickListener(v -> refreshApps());
-        actions.addView(refresh);
-        TextView settings = actionButton("⚙  Configurações");
-        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(-2, dp(48));
-        settingsParams.leftMargin = dp(12);
-        actions.addView(settings, settingsParams);
-        settings.setOnClickListener(v -> {
-            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
-            catch (Exception ignored) { }
-        });
-        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, dp(54));
-        actionsParams.topMargin = dp(10);
-        page.addView(actions, actionsParams);
-        setContentView(page);
+        footer.addView(refresh);
+        TextView footerSettings = navItem("⚙  Sistema", false);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-2, dp(46));
+        footerParams.leftMargin = dp(18);
+        footer.addView(footerSettings, footerParams);
+        footerSettings.setOnClickListener(v -> openSettings());
+        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(-1, dp(58));
+        footerLp.topMargin = dp(18);
+        page.addView(footer, footerLp);
+
+        setContentView(pageScroll);
     }
 
-    private TextView actionButton(String text) {
-        TextView button = new TextView(this);
-        button.setText(text);
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(14);
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(16), 0, dp(16), 0);
-        button.setFocusable(true);
-        button.setBackground(tileBackground(CARD, false));
-        button.setOnFocusChangeListener((v, focused) ->
-            v.setBackground(tileBackground(focused ? Color.rgb(58, 58, 66) : CARD, focused)));
-        return button;
+    private TextView navItem(String text, boolean active) {
+        TextView item = new TextView(this);
+        item.setText(text);
+        item.setTextColor(active ? Color.WHITE : Color.rgb(185, 187, 194));
+        item.setTextSize(16);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(10), 0, dp(10), 0);
+        item.setFocusable(true);
+        item.setBackground(roundRect(Color.TRANSPARENT, 12, active ? BLUE : Color.TRANSPARENT, active ? 1 : 0));
+        item.setOnFocusChangeListener((v, focused) -> {
+            v.setBackground(roundRect(focused ? Color.rgb(30, 38, 50) : Color.TRANSPARENT,
+                    12, focused ? BLUE : Color.TRANSPARENT, focused ? 2 : 0));
+            ((TextView) v).setTextColor(focused || active ? Color.WHITE : Color.rgb(185, 187, 194));
+        });
+        return item;
+    }
+
+    private TextView sectionTitle(String text) {
+        TextView title = new TextView(this);
+        title.setText(text);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(23);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        return title;
     }
 
     private void refreshApps() {
-        if (grid == null) return;
-        grid.removeAllViews();
+        if (appsGrid == null || favoritesRow == null) return;
+        favoritesRow.removeAllViews();
+        appsGrid.removeAllViews();
         installedApps.clear();
+        favorites.clear();
+
+        PackageManager pm = getPackageManager();
         Intent query = new Intent(Intent.ACTION_MAIN);
         query.addCategory(Intent.CATEGORY_LAUNCHER);
-        PackageManager pm = getPackageManager();
-        installedApps.addAll(pm.queryIntentActivities(query, 0));
-        for (int i = installedApps.size() - 1; i >= 0; i--) {
-            if (getPackageName().equals(installedApps.get(i).activityInfo.packageName))
-                installedApps.remove(i);
+        Set<String> seenPackages = new HashSet<>();
+        for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+            String pkg = info.activityInfo.packageName;
+            if (!getPackageName().equals(pkg) && seenPackages.add(pkg)) installedApps.add(info);
         }
         Collections.sort(installedApps, (a, b) ->
-            a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
+                a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
 
-        int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        grid.setColumnCount(screenWidth >= dp(1000) ? 5 : 4);
-
-        for (ResolveInfo info : installedApps) {
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setFocusable(true);
-            tile.setClickable(true);
-            tile.setPadding(dp(7), dp(12), dp(7), dp(10));
-            tile.setBackground(tileBackground(CARD, false));
-
-            Drawable appIcon;
-            try {
-                appIcon = info.loadIcon(pm);
-            } catch (Exception ignored) {
-                appIcon = getApplicationInfo().loadIcon(pm);
-            }
-
-            // Use a fitted ImageView instead of a compound drawable so the complete
-            // application logo remains visible, regardless of its original dimensions.
-            ImageView icon = new ImageView(this);
-            icon.setImageDrawable(appIcon);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            icon.setAdjustViewBounds(true);
-            icon.setPadding(dp(7), dp(7), dp(7), dp(7));
-            icon.setBackground(tileBackground(colorSample(appIcon), false));
-            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(76), dp(76));
-            iconParams.gravity = Gravity.CENTER_HORIZONTAL;
-            tile.addView(icon, iconParams);
-
-            TextView label = new TextView(this);
-            label.setText(info.loadLabel(pm));
-            label.setTextColor(Color.WHITE);
-            label.setTextSize(13);
-            label.setGravity(Gravity.CENTER);
-            label.setMaxLines(2);
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, -2);
-            labelParams.topMargin = dp(9);
-            tile.addView(label, labelParams);
-
-            tile.setOnFocusChangeListener((v, focused) ->
-                v.setBackground(tileBackground(focused ? Color.rgb(58, 58, 66) : CARD, focused)));
-            tile.setOnClickListener(v -> openApp(info.activityInfo.packageName));
-
-            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-            params.width = 0;
-            params.height = dp(142);
-            params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            params.setMargins(dp(6), dp(6), dp(6), dp(6));
-            grid.addView(tile, params);
-        }
-
-        if (installedApps.isEmpty()) {
-            TextView empty = new TextView(this);
-            empty.setText("Nenhum aplicativo encontrado.");
-            empty.setTextColor(Color.LTGRAY);
-            empty.setTextSize(16);
-            grid.addView(empty);
-        } else {
-            grid.getChildAt(0).requestFocus();
-        }
-    }
-
-    // Estimate the logo's own dominant/average color for its rounded icon backdrop.
-    // Transparent pixels are ignored so transparent logos blend naturally.
-    private int colorSample(Drawable drawable) {
-        int width = 32;
-        int height = 32;
-        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-        int oldLeft = drawable.getBounds().left;
-        int oldTop = drawable.getBounds().top;
-        int oldRight = drawable.getBounds().right;
-        int oldBottom = drawable.getBounds().bottom;
-        drawable.setBounds(0, 0, width, height);
-        drawable.draw(canvas);
-        drawable.setBounds(oldLeft, oldTop, oldRight, oldBottom);
-
-        long red = 0, green = 0, blue = 0, count = 0;
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int pixel = bitmap.getPixel(x, y);
-                if (Color.alpha(pixel) > 100) {
-                    red += Color.red(pixel);
-                    green += Color.green(pixel);
-                    blue += Color.blue(pixel);
-                    count++;
+        String[] preferred = {"youtube", "netflix", "prime video", "amazon prime", "disney", "max", "hbo", "spotify"};
+        for (String key : preferred) {
+            for (ResolveInfo info : installedApps) {
+                String label = info.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
+                if (label.contains(key) && !favorites.contains(info)) {
+                    favorites.add(info);
+                    break;
                 }
             }
         }
+        for (ResolveInfo info : installedApps) {
+            if (favorites.size() >= 8) break;
+            if (!favorites.contains(info)) favorites.add(info);
+        }
+
+        for (int i = 0; i < favorites.size(); i++) {
+            ResolveInfo info = favorites.get(i);
+            LinearLayout card = createAppCard(info, true, i == 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(164), dp(160));
+            lp.rightMargin = dp(14);
+            favoritesRow.addView(card, lp);
+        }
+
+        int screenWidthDp = (int) (getResources().getDisplayMetrics().widthPixels /
+                getResources().getDisplayMetrics().density);
+        int columns = screenWidthDp >= 1100 ? 8 : screenWidthDp >= 760 ? 6 : 4;
+        int rows = (int) Math.ceil(installedApps.size() / (double) columns);
+        for (int row = 0; row < rows; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.TOP);
+            for (int col = 0; col < columns; col++) {
+                int index = row * columns + col;
+                if (index >= installedApps.size()) break;
+                LinearLayout tile = createAppCard(installedApps.get(index), false, false);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(132), 1f);
+                lp.setMargins(dp(4), dp(3), dp(4), dp(8));
+                line.addView(tile, lp);
+            }
+            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(140)));
+        }
+
+        if (installedApps.isEmpty()) {
+            TextView empty = sectionTitle("Nenhum aplicativo encontrado.");
+            appsGrid.addView(empty);
+        }
+        if (favoritesRow.getChildCount() > 0) favoritesRow.getChildAt(0).requestFocus();
+    }
+
+    private LinearLayout createAppCard(ResolveInfo info, boolean large, boolean selected) {
+        PackageManager pm = getPackageManager();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setFocusable(true);
+        card.setClickable(true);
+        card.setPadding(dp(6), dp(8), dp(6), dp(7));
+        card.setBackground(roundRect(large ? Color.rgb(12, 13, 16) : BLACK, large ? 20 : 16,
+                selected ? BLUE : Color.rgb(48, 49, 54), selected ? 2 : 1));
+
+        Drawable appIcon;
+        try { appIcon = info.loadIcon(pm); }
+        catch (Exception e) { appIcon = getApplicationInfo().loadIcon(pm); }
+
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(appIcon);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setAdjustViewBounds(true);
+        icon.setBackground(roundRect(iconBackdrop(appIcon), 18, Color.TRANSPARENT, 0));
+        int iconSize = large ? 90 : 72;
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(iconSize), dp(iconSize));
+        iconLp.gravity = Gravity.CENTER;
+        card.addView(icon, iconLp);
+
+        TextView label = new TextView(this);
+        label.setText(info.loadLabel(pm));
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(large ? 15 : 12);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(2);
+        label.setIncludeFontPadding(true);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, -2);
+        labelLp.topMargin = dp(7);
+        card.addView(label, labelLp);
+
+        card.setOnFocusChangeListener((v, focused) -> {
+            v.setScaleX(focused ? 1.045f : 1f);
+            v.setScaleY(focused ? 1.045f : 1f);
+            v.setElevation(focused ? dp(12) : 0);
+            v.setBackground(roundRect(focused ? Color.rgb(25, 31, 40) :
+                    (large ? Color.rgb(12, 13, 16) : BLACK), large ? 20 : 16,
+                    focused ? BLUE : Color.rgb(48, 49, 54), focused ? 3 : 1));
+        });
+        card.setOnClickListener(v -> openApp(info.activityInfo.packageName));
+        return card;
+    }
+
+    // Sample the icon artwork and use a softened version of its own color behind it.
+    private int iconBackdrop(Drawable drawable) {
+        Bitmap bitmap = Bitmap.createBitmap(28, 28, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        android.graphics.Rect old = new android.graphics.Rect(drawable.getBounds());
+        drawable.setBounds(0, 0, 28, 28);
+        drawable.draw(canvas);
+        drawable.setBounds(old);
+
+        long r = 0, g = 0, b = 0, count = 0;
+        for (int y = 0; y < 28; y++) for (int x = 0; x < 28; x++) {
+            int c = bitmap.getPixel(x, y);
+            if (Color.alpha(c) > 100) {
+                r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++;
+            }
+        }
         bitmap.recycle();
-        if (count == 0) return CARD;
-        return Color.rgb((int)(red / count), (int)(green / count), (int)(blue / count));
+        if (count == 0) return SURFACE;
+        float red = (float) r / count, green = (float) g / count, blue = (float) b / count;
+        // Keep the brand hue while darkening bright artwork so the full logo stays legible.
+        return Color.rgb((int) (red * .48f), (int) (green * .48f), (int) (blue * .48f));
+    }
+
+    private GradientDrawable roundRect(int color, int radius, int strokeColor, int strokeWidth) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        if (strokeWidth > 0) shape.setStroke(dp(strokeWidth), strokeColor);
+        return shape;
     }
 
     private void openApp(String packageName) {
@@ -234,20 +315,26 @@ public class MainActivity extends Activity {
         if (intent != null) startActivity(intent);
     }
 
-    private void updateClock() {
-        if (clock != null) clock.setText(new SimpleDateFormat(
-            "EEE, dd MMM  •  HH:mm", new Locale("pt", "BR")).format(new Date()));
+    private void openSettings() {
+        try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+        catch (Exception ignored) { }
     }
 
-    private GradientDrawable tileBackground(int color, boolean focused) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
-        shape.setCornerRadius(dp(17));
-        if (focused) shape.setStroke(dp(2), Color.WHITE);
-        return shape;
+    private void showAbout() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("HY320 Launcher")
+                .setMessage("Interface leve para seu projetor HY320 Mini.")
+                .setPositiveButton("OK", null).show();
+    }
+
+    private void updateClock() {
+        if (clock != null) {
+            clock.setText(new SimpleDateFormat("HH:mm  •  dd/MM EEE", new Locale("pt", "BR"))
+                    .format(new Date()));
+        }
     }
 
     private int dp(int value) {
-        return (int)(value * getResources().getDisplayMetrics().density + 0.5f);
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }
