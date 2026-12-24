@@ -252,7 +252,7 @@ public class MainActivity extends Activity {
         Collections.sort(installedApps, (a, b) ->
                 a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
 
-        String[] priority = {"netflix", "primevideo", "amazon", "youtube", "hotstar", "disney", "max", "spotify"};
+        String[] priority = {"netflix", "primevideo", "youtube", "disney", "hotstar", "max", "globoplay", "paramount", "crunchyroll", "spotify", "pluto", "twitch", "stremio"};
         for (String key : priority) {
             for (ResolveInfo info : installedApps) {
                 String pkg = info.activityInfo.packageName.toLowerCase(Locale.ROOT);
@@ -273,14 +273,16 @@ public class MainActivity extends Activity {
         int widthDp = (int) (getResources().getDisplayMetrics().widthPixels /
                 getResources().getDisplayMetrics().density);
         int columns = widthDp >= 1250 ? 7 : widthDp >= 1000 ? 6 : widthDp >= 760 ? 5 : 4;
-        int rows = (int) Math.ceil(installedApps.size() / (double) columns);
+        List<ResolveInfo> otherApps = new ArrayList<>(installedApps);
+        otherApps.removeAll(favoriteApps);
+        int rows = (int) Math.ceil(otherApps.size() / (double) columns);
         for (int row = 0; row < rows; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             for (int col = 0; col < columns; col++) {
                 int index = row * columns + col;
-                if (index >= installedApps.size()) break;
-                LinearLayout tile = createAppCard(installedApps.get(index), false);
+                if (index >= otherApps.size()) break;
+                LinearLayout tile = createAppCard(otherApps.get(index), false);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(124), 1f);
                 lp.setMargins(dp(5), dp(5), dp(5), dp(5));
                 line.addView(tile, lp);
@@ -294,7 +296,7 @@ public class MainActivity extends Activity {
             appsGrid.addView(empty);
         } else {
             ResolveInfo initial = favoriteApps.isEmpty() ? installedApps.get(0) : favoriteApps.get(0);
-            selectedAppName.setText(initial.loadLabel(pm).toString());
+            selectedAppName.setText(favoriteApps.isEmpty() ? "Seus aplicativos" : initial.loadLabel(pm).toString());
             if (favoritesRow.getChildCount() > 0) favoritesRow.getChildAt(0).requestFocus();
         }
     }
@@ -322,7 +324,7 @@ public class MainActivity extends Activity {
         logoFrame.addView(icon, iconLp);
         card.addView(logoFrame, new LinearLayout.LayoutParams(featured ? dp(220) : dp(76), featured ? dp(112) : dp(66)));
 
-        if (!featured) {
+        {
             TextView label = new TextView(this);
             label.setText(info.loadLabel(pm));
             label.setTextColor(Color.rgb(225, 232, 242));
