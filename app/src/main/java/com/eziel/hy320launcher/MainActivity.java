@@ -58,12 +58,26 @@ public class MainActivity extends Activity {
         createUi();
         refreshApps();
         updateClock();
+        handler.post(clockTick);
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+        try { registerReceiver(connectionReceiver, filter); } catch (Exception ignored) { }
+        updateConnectionIndicators();
     }
 
     @Override protected void onResume() {
         super.onResume();
         if (appsGrid != null) refreshApps();
         updateClock();
+        updateConnectionIndicators();
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(clockTick);
+        try { unregisterReceiver(connectionReceiver); } catch (Exception ignored) { }
+        super.onDestroy();
     }
 
     private void createUi() {
@@ -285,6 +299,7 @@ public class MainActivity extends Activity {
         card.addView(label, labelLp);
 
         card.setOnFocusChangeListener((v, focused) -> {
+            if (focused && selectedAppName != null) selectedAppName.setText(info.loadLabel(pm).toString());
             v.setScaleX(focused ? 1.045f : 1f);
             v.setScaleY(focused ? 1.045f : 1f);
             v.setElevation(focused ? dp(12) : 0);
