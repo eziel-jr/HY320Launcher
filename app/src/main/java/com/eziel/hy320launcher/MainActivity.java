@@ -1,19 +1,15 @@
 package com.eziel.hy320launcher;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothHeadset;
 import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.IntentFilter;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.wifi.WifiManager;
-import android.os.Handler;
-import android.os.Looper;
-import android.widget.Toast;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -21,7 +17,14 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -30,6 +33,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -41,35 +45,36 @@ import java.util.Locale;
 import java.util.Set;
 
 public class MainActivity extends Activity {
-    private static final int BLACK = Color.rgb(0, 0, 0);
-    private static final int SURFACE = Color.rgb(19, 20, 24);
-    private static final int BLUE = Color.rgb(0, 153, 255);
-    private TextView clock;
-    private TextView selectedAppName;
-    private TextView wifiStatus;
-    private TextView bluetoothStatus;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable clockTick = new Runnable() { public void run() { updateClock(); handler.postDelayed(this, 1000); } };
-    private final BroadcastReceiver connectionReceiver = new BroadcastReceiver() { public void onReceive(Context context, Intent intent) { updateConnectionIndicators(); } };
-    private LinearLayout favoritesRow;
+    private static final int BLACK = Color.rgb(5, 6, 9);
+    private static final int PANEL = Color.rgb(17, 19, 25);
+    private static final int BLUE = Color.rgb(42, 145, 255);
+    private static final int MUTED = Color.rgb(150, 157, 170);
+
+    private TextView clock, date, selectedAppName, wifiStatus, bluetoothStatus;
     private LinearLayout appsGrid;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private boolean receiverRegistered;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable clockTick = new Runnable() {
+        @Override public void run() { updateClock(); handler.postDelayed(this, 1000); }
+    };
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { updateConnectionIndicators(); }
+    };
     private final List<ResolveInfo> installedApps = new ArrayList<>();
-    private final List<ResolveInfo> favorites = new ArrayList<>();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(BLACK);
         getWindow().setNavigationBarColor(BLACK);
         getWindow().getDecorView().setSystemUiVisibility(0);
+        connectivityManager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         createUi();
         refreshApps();
         updateClock();
         handler.post(clockTick);
-        IntentFilter filter = new IntentFilter();
-        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
-        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
-        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
-        try { registerReceiver(connectionReceiver, filter); } catch (Exception ignored) { }
+        registerStateUpdates();
         updateConnectionIndicators();
     }
 
@@ -82,268 +87,235 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacks(clockTick);
-        try { unregisterReceiver(connectionReceiver); } catch (Exception ignored) { }
+        if (receiverRegistered) {
+            try { unregisterReceiver(stateReceiver); } catch (Exception ignored) { }
+            receiverRegistered = false;
+        }
+        if (connectivityManager != null && networkCallback != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); } catch (Exception ignored) { }
+        }
         super.onDestroy();
     }
 
     private void createUi() {
-        ScrollView pageScroll = new ScrollView(this);
-        pageScroll.setFillViewport(true);
-        pageScroll.setBackgroundColor(BLACK);
+        ScrollView root = new ScrollView(this);
+        root.setFillViewport(true);
+        root.setBackgroundColor(BLACK);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(34), dp(18), dp(34), dp(24));
-        pageScroll.addView(page);
+        page.setPadding(dp(38), dp(18), dp(38), dp(24));
+        root.addView(page);
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(0, 0, 0, dp(10));
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView input = navItem("▣  INPUT", false);
+        TextView input = pill("▣  INPUT", MUTED);
         input.setOnClickListener(v -> showInputMenu());
-        header.addView(input, new LinearLayout.LayoutParams(-2, dp(48)));
+        top.addView(input, new LinearLayout.LayoutParams(-2, dp(44)));
 
-        wifiStatus = navItem("○ Wi-Fi", false);
-        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-2, dp(48));
-        statusLp.leftMargin = dp(16);
-        header.addView(wifiStatus, statusLp);
+        wifiStatus = pill("●  Wi-Fi", MUTED);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(44));
+        p.leftMargin = dp(10);
+        top.addView(wifiStatus, p);
 
-        bluetoothStatus = navItem("○ Bluetooth", false);
-        statusLp = new LinearLayout.LayoutParams(-2, dp(48));
-        statusLp.leftMargin = dp(10);
-        header.addView(bluetoothStatus, statusLp);
+        bluetoothStatus = pill("●  Bluetooth", MUTED);
+        p = new LinearLayout.LayoutParams(-2, dp(44));
+        p.leftMargin = dp(8);
+        top.addView(bluetoothStatus, p);
 
-        View spacer = new View(this);
-        header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+        View gap = new View(this);
+        top.addView(gap, new LinearLayout.LayoutParams(0, 1, 1));
 
-        TextView settings = navItem("⚙", false);
-        settings.setOnClickListener(v -> openSettings());
-        header.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView about = navItem("ⓘ", false);
-        about.setOnClickListener(v -> showAbout());
-        statusLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        statusLp.leftMargin = dp(6);
-        header.addView(about, statusLp);
-
+        LinearLayout timeBox = new LinearLayout(this);
+        timeBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        timeBox.setOrientation(LinearLayout.VERTICAL);
         clock = new TextView(this);
         clock.setTextColor(Color.WHITE);
-        clock.setTextSize(20);
-        clock.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        statusLp = new LinearLayout.LayoutParams(-2, dp(48));
-        statusLp.leftMargin = dp(18);
-        header.addView(clock, statusLp);
-        page.addView(header, new LinearLayout.LayoutParams(-1, dp(58)));
+        clock.setTextSize(23);
+        clock.setGravity(Gravity.RIGHT);
+        clock.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        date = new TextView(this);
+        date.setTextColor(MUTED);
+        date.setTextSize(11);
+        date.setGravity(Gravity.RIGHT);
+        timeBox.addView(clock);
+        timeBox.addView(date);
+        top.addView(timeBox, new LinearLayout.LayoutParams(-2, dp(48)));
+        page.addView(top, new LinearLayout.LayoutParams(-1, dp(52)));
 
-        selectedAppName = sectionTitle("Selecione um aplicativo");
-        selectedAppName.setTextSize(31);
-        LinearLayout.LayoutParams selectedLp = new LinearLayout.LayoutParams(-1, dp(48));
-        selectedLp.topMargin = dp(12);
-        page.addView(selectedAppName, selectedLp);
-        TextView favoriteTitle = sectionTitle("★  Favoritos");
-        LinearLayout.LayoutParams sectionParams = new LinearLayout.LayoutParams(-1, -2);
-        sectionParams.topMargin = dp(15);
-        sectionParams.bottomMargin = dp(12);
-        page.addView(favoriteTitle, sectionParams);
+        selectedAppName = new TextView(this);
+        selectedAppName.setText("Seus aplicativos");
+        selectedAppName.setTextColor(Color.WHITE);
+        selectedAppName.setTextSize(34);
+        selectedAppName.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        selectedAppName.setSingleLine(true);
+        selectedAppName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, dp(48));
+        titleLp.topMargin = dp(28);
+        page.addView(selectedAppName, titleLp);
 
-        HorizontalScrollView horizontal = new HorizontalScrollView(this);
-        horizontal.setHorizontalScrollBarEnabled(false);
-        favoritesRow = new LinearLayout(this);
-        favoritesRow.setOrientation(LinearLayout.HORIZONTAL);
-        favoritesRow.setGravity(Gravity.CENTER_VERTICAL);
-        horizontal.addView(favoritesRow);
-        page.addView(horizontal, new LinearLayout.LayoutParams(-1, dp(204)));
-
-        TextView allTitle = sectionTitle("▦  Todos os Aplicativos");
-        sectionParams = new LinearLayout.LayoutParams(-1, -2);
-        sectionParams.topMargin = dp(24);
-        sectionParams.bottomMargin = dp(12);
-        page.addView(allTitle, sectionParams);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("APLICATIVOS");
+        subtitle.setTextColor(Color.rgb(103, 115, 134));
+        subtitle.setTextSize(11);
+        subtitle.setLetterSpacing(0.18f);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, dp(24));
+        subLp.topMargin = dp(2);
+        subLp.bottomMargin = dp(13);
+        page.addView(subtitle, subLp);
 
         appsGrid = new LinearLayout(this);
         appsGrid.setOrientation(LinearLayout.VERTICAL);
         page.addView(appsGrid, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout footer = new LinearLayout(this);
-        footer.setGravity(Gravity.CENTER_VERTICAL);
-        TextView refresh = navItem("↻  Atualizar aplicativos", false);
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        TextView refresh = pill("↻  Atualizar aplicativos", MUTED);
         refresh.setOnClickListener(v -> refreshApps());
-        footer.addView(refresh);
-        TextView footerSettings = navItem("⚙  Sistema", false);
-        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-2, dp(46));
-        footerParams.leftMargin = dp(18);
-        footer.addView(footerSettings, footerParams);
-        footerSettings.setOnClickListener(v -> openSettings());
-        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(-1, dp(58));
-        footerLp.topMargin = dp(18);
-        page.addView(footer, footerLp);
+        bottom.addView(refresh, new LinearLayout.LayoutParams(-2, dp(40)));
+        TextView settings = pill("⚙  Configurações", MUTED);
+        settings.setOnClickListener(v -> openSettings());
+        p = new LinearLayout.LayoutParams(-2, dp(40));
+        p.leftMargin = dp(10);
+        bottom.addView(settings, p);
+        LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(-1, dp(48));
+        bottomLp.topMargin = dp(14);
+        page.addView(bottom, bottomLp);
 
-        setContentView(pageScroll);
+        setContentView(root);
     }
 
-    private TextView navItem(String text, boolean active) {
-        TextView item = new TextView(this);
-        item.setText(text);
-        item.setTextColor(active ? Color.WHITE : Color.rgb(185, 187, 194));
-        item.setTextSize(16);
-        item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(10), 0, dp(10), 0);
-        item.setFocusable(true);
-        item.setBackground(roundRect(Color.TRANSPARENT, 12, active ? BLUE : Color.TRANSPARENT, active ? 1 : 0));
-        item.setOnFocusChangeListener((v, focused) -> {
-            v.setBackground(roundRect(focused ? Color.rgb(30, 38, 50) : Color.TRANSPARENT,
-                    12, focused ? BLUE : Color.TRANSPARENT, focused ? 2 : 0));
-            ((TextView) v).setTextColor(focused || active ? Color.WHITE : Color.rgb(185, 187, 194));
+    private TextView pill(String text, int color) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTextSize(13);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(14), 0, dp(14), 0);
+        view.setFocusable(true);
+        view.setClickable(true);
+        view.setBackground(roundRect(Color.rgb(19, 22, 29), 22, Color.rgb(39, 44, 54), 1));
+        view.setOnFocusChangeListener((v, focused) -> {
+            v.setBackground(roundRect(focused ? Color.rgb(30, 43, 61) : Color.rgb(19, 22, 29),
+                    22, focused ? BLUE : Color.rgb(39, 44, 54), focused ? 2 : 1));
+            ((TextView) v).setTextColor(focused ? Color.WHITE : color);
         });
-        return item;
-    }
-
-    private TextView sectionTitle(String text) {
-        TextView title = new TextView(this);
-        title.setText(text);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(23);
-        title.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        return title;
+        return view;
     }
 
     private void refreshApps() {
-        if (appsGrid == null || favoritesRow == null) return;
-        favoritesRow.removeAllViews();
+        if (appsGrid == null) return;
         appsGrid.removeAllViews();
         installedApps.clear();
-        favorites.clear();
-
         PackageManager pm = getPackageManager();
         Intent query = new Intent(Intent.ACTION_MAIN);
         query.addCategory(Intent.CATEGORY_LAUNCHER);
-        Set<String> seenPackages = new HashSet<>();
+        Set<String> seen = new HashSet<>();
         for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+            if (info.activityInfo == null) continue;
             String pkg = info.activityInfo.packageName;
-            if (!getPackageName().equals(pkg) && seenPackages.add(pkg)) installedApps.add(info);
+            if (!getPackageName().equals(pkg) && seen.add(pkg)) installedApps.add(info);
         }
         Collections.sort(installedApps, (a, b) ->
                 a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
 
-        String[] preferred = {"youtube", "netflix", "prime video", "amazon prime", "disney", "max", "hbo", "spotify"};
-        for (String key : preferred) {
-            for (ResolveInfo info : installedApps) {
-                String label = info.loadLabel(pm).toString().toLowerCase(Locale.ROOT);
-                if (label.contains(key) && !favorites.contains(info)) {
-                    favorites.add(info);
-                    break;
-                }
-            }
-        }
-        for (ResolveInfo info : installedApps) {
-            if (favorites.size() >= 8) break;
-            if (!favorites.contains(info)) favorites.add(info);
-        }
-
-        for (int i = 0; i < favorites.size(); i++) {
-            ResolveInfo info = favorites.get(i);
-            LinearLayout card = createAppCard(info, true, i == 0);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(218), dp(190));
-            lp.rightMargin = dp(14);
-            favoritesRow.addView(card, lp);
-        }
-
-        int screenWidthDp = (int) (getResources().getDisplayMetrics().widthPixels /
+        int widthDp = (int) (getResources().getDisplayMetrics().widthPixels /
                 getResources().getDisplayMetrics().density);
-        int columns = screenWidthDp >= 1100 ? 8 : screenWidthDp >= 760 ? 6 : 4;
+        int columns = widthDp >= 1150 ? 6 : widthDp >= 850 ? 5 : widthDp >= 600 ? 4 : 3;
         int rows = (int) Math.ceil(installedApps.size() / (double) columns);
         for (int row = 0; row < rows; row++) {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setGravity(Gravity.TOP);
+            line.setGravity(Gravity.CENTER_VERTICAL);
             for (int col = 0; col < columns; col++) {
                 int index = row * columns + col;
                 if (index >= installedApps.size()) break;
-                LinearLayout tile = createAppCard(installedApps.get(index), false, false);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(148), 1f);
-                lp.setMargins(dp(4), dp(3), dp(4), dp(8));
+                LinearLayout tile = createAppCard(installedApps.get(index));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(176), 1f);
+                lp.setMargins(dp(6), dp(6), dp(6), dp(9));
                 line.addView(tile, lp);
             }
-            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(156)));
+            appsGrid.addView(line, new LinearLayout.LayoutParams(-1, dp(188)));
         }
-
         if (installedApps.isEmpty()) {
-            TextView empty = sectionTitle("Nenhum aplicativo encontrado.");
+            TextView empty = new TextView(this);
+            empty.setText("Nenhum aplicativo encontrado");
+            empty.setTextColor(MUTED);
+            empty.setTextSize(18);
             appsGrid.addView(empty);
+        } else {
+            selectedAppName.setText(installedApps.get(0).loadLabel(pm).toString());
+            if (appsGrid.getChildCount() > 0) {
+                LinearLayout firstRow = (LinearLayout) appsGrid.getChildAt(0);
+                if (firstRow.getChildCount() > 0) firstRow.getChildAt(0).requestFocus();
+            }
         }
-        if (favoritesRow.getChildCount() > 0) favoritesRow.getChildAt(0).requestFocus();
     }
 
-    private LinearLayout createAppCard(ResolveInfo info, boolean large, boolean selected) {
+    private LinearLayout createAppCard(ResolveInfo info) {
         PackageManager pm = getPackageManager();
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         card.setFocusable(true);
         card.setClickable(true);
-        card.setPadding(dp(6), dp(8), dp(6), dp(7));
-        card.setBackground(roundRect(large ? Color.rgb(12, 13, 16) : BLACK, large ? 20 : 16,
-                selected ? BLUE : Color.rgb(48, 49, 54), selected ? 2 : 1));
+        card.setPadding(dp(8), dp(10), dp(8), dp(8));
 
-        Drawable appIcon;
-        try { appIcon = info.loadIcon(pm); }
-        catch (Exception e) { appIcon = getApplicationInfo().loadIcon(pm); }
+        Drawable artwork;
+        try { artwork = info.loadIcon(pm); }
+        catch (Exception e) { artwork = getApplicationInfo().loadIcon(pm); }
 
         ImageView icon = new ImageView(this);
-        icon.setImageDrawable(appIcon);
+        icon.setImageDrawable(artwork);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        icon.setAdjustViewBounds(true);
-        icon.setBackground(roundRect(iconBackdrop(appIcon), 18, Color.TRANSPARENT, 0));
-        int iconSize = large ? 116 : 82;
-        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(iconSize), dp(iconSize));
+        icon.setBackground(roundRect(iconBackdrop(artwork), 23, Color.TRANSPARENT, 0));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(112), dp(112));
         iconLp.gravity = Gravity.CENTER;
         card.addView(icon, iconLp);
 
         TextView label = new TextView(this);
         label.setText(info.loadLabel(pm));
-        label.setTextColor(Color.WHITE);
-        label.setTextSize(large ? 15 : 12);
+        label.setTextColor(Color.rgb(215, 220, 229));
+        label.setTextSize(13);
         label.setGravity(Gravity.CENTER);
-        label.setMaxLines(2);
-        label.setIncludeFontPadding(true);
+        label.setMaxLines(1);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, -2);
-        labelLp.topMargin = dp(7);
+        labelLp.topMargin = dp(9);
         card.addView(label, labelLp);
 
+        card.setBackground(roundRect(PANEL, 22, Color.rgb(35, 39, 48), 1));
         card.setOnFocusChangeListener((v, focused) -> {
-            if (focused && selectedAppName != null) selectedAppName.setText(info.loadLabel(pm).toString());
-            v.setScaleX(focused ? 1.045f : 1f);
-            v.setScaleY(focused ? 1.045f : 1f);
-            v.setElevation(focused ? dp(12) : 0);
-            v.setBackground(roundRect(focused ? Color.rgb(25, 31, 40) :
-                    (large ? Color.rgb(12, 13, 16) : BLACK), large ? 20 : 16,
-                    focused ? BLUE : Color.rgb(48, 49, 54), focused ? 3 : 1));
+            if (focused) selectedAppName.setText(info.loadLabel(pm).toString());
+            v.animate().scaleX(focused ? 1.055f : 1f).scaleY(focused ? 1.055f : 1f).setDuration(130).start();
+            v.setElevation(focused ? dp(14) : 0);
+            v.setBackground(roundRect(focused ? Color.rgb(27, 39, 56) : PANEL, 22,
+                    focused ? BLUE : Color.rgb(35, 39, 48), focused ? 3 : 1));
+            label.setTextColor(focused ? Color.WHITE : Color.rgb(215, 220, 229));
         });
         card.setOnClickListener(v -> openApp(info.activityInfo.packageName));
         return card;
     }
 
-    // Sample the icon artwork and use a softened version of its own color behind it.
     private int iconBackdrop(Drawable drawable) {
-        Bitmap bitmap = Bitmap.createBitmap(28, 28, Bitmap.Config.ARGB_8888);
+        Bitmap bitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         android.graphics.Rect old = new android.graphics.Rect(drawable.getBounds());
-        drawable.setBounds(0, 0, 28, 28);
+        drawable.setBounds(0, 0, 24, 24);
         drawable.draw(canvas);
         drawable.setBounds(old);
-
         long r = 0, g = 0, b = 0, count = 0;
-        for (int y = 0; y < 28; y++) for (int x = 0; x < 28; x++) {
+        for (int y = 0; y < 24; y++) for (int x = 0; x < 24; x++) {
             int c = bitmap.getPixel(x, y);
             if (Color.alpha(c) > 100) {
                 r += Color.red(c); g += Color.green(c); b += Color.blue(c); count++;
             }
         }
         bitmap.recycle();
-        if (count == 0) return SURFACE;
-        float red = (float) r / count, green = (float) g / count, blue = (float) b / count;
-        // Keep the brand hue while darkening bright artwork so the full logo stays legible.
-        return Color.rgb((int) (red * .48f), (int) (green * .48f), (int) (blue * .48f));
+        if (count == 0) return Color.rgb(31, 35, 44);
+        return Color.rgb((int) (r / count * .40f), (int) (g / count * .40f), (int) (b / count * .40f));
     }
 
     private GradientDrawable roundRect(int color, int radius, int strokeColor, int strokeWidth) {
@@ -355,18 +327,22 @@ public class MainActivity extends Activity {
     }
 
     private void openApp(String packageName) {
-        Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
-        if (intent != null) startActivity(intent);
+        Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
+        if (launch != null) {
+            try { startActivity(launch); }
+            catch (Exception e) { Toast.makeText(this, "Não foi possível abrir o aplicativo.", Toast.LENGTH_SHORT).show(); }
+        }
     }
 
     private void showInputMenu() {
-        String[] inputs = {"USB", "HDMI"};
-        new android.app.AlertDialog.Builder(this)
+        new AlertDialog.Builder(this)
                 .setTitle("Selecionar entrada")
-                .setItems(inputs, (dialog, which) -> {
+                .setItems(new String[]{"USB", "HDMI"}, (dialog, which) -> {
                     if (which == 0) openUsb();
                     else openHdmi();
-                }).setNegativeButton("Cancelar", null).show();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void openUsb() {
@@ -374,72 +350,102 @@ public class MainActivity extends Activity {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.setType("*/*");
             intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.addFlags(Intent.FLAG_LOCAL_ONLY);
             startActivity(intent);
         } catch (Exception e) {
-            Toast.makeText(this, "Não foi possível abrir o conteúdo USB.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "O sistema não disponibilizou um navegador de arquivos USB.", Toast.LENGTH_LONG).show();
         }
     }
 
     private void openHdmi() {
-        String[] actions = {"android.settings.HDMI_SETTINGS", "android.settings.DISPLAY_SETTINGS"};
-        for (String action : actions) {
+        String[] actions = {
+                "android.settings.HDMI_SETTINGS",
+                "android.settings.INPUT_SETTINGS",
+                "android.settings.DISPLAY_SETTINGS",
+                "com.android.tv.settings.INPUTS",
+                "android.intent.action.MAIN"
+        };
+        for (int i = 0; i < actions.length - 1; i++) {
             try {
-                Intent intent = new Intent(action);
+                Intent intent = new Intent(actions[i]);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if (intent.resolveActivity(getPackageManager()) != null) {
                     startActivity(intent);
                     return;
                 }
             } catch (Exception ignored) { }
         }
-        Toast.makeText(this, "A troca para HDMI depende do seletor de entrada do firmware. Use o botão Source/Input do projetor.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this,
+                "O firmware não oferece um seletor HDMI acessível ao launcher. Use SOURCE/INPUT no controle do projetor.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private void registerStateUpdates() {
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+        filter.addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED);
+        filter.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
+        try {
+            registerReceiver(stateReceiver, filter);
+            receiverRegistered = true;
+        } catch (Exception ignored) { }
+
+        if (connectivityManager != null) {
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) { runOnUiThread(() -> updateConnectionIndicators()); }
+                @Override public void onLost(Network network) { runOnUiThread(() -> updateConnectionIndicators()); }
+                @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                    runOnUiThread(() -> updateConnectionIndicators());
+                }
+            };
+            try {
+                connectivityManager.registerNetworkCallback(
+                        new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
+                        networkCallback);
+            } catch (Exception ignored) { }
+        }
     }
 
     private void updateConnectionIndicators() {
         if (wifiStatus != null) {
             boolean connected = false;
             try {
-                ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-                Network network = cm.getActiveNetwork();
-                NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
-                connected = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                Network active = connectivityManager == null ? null : connectivityManager.getActiveNetwork();
+                NetworkCapabilities caps = active == null ? null : connectivityManager.getNetworkCapabilities(active);
+                connected = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                        && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
             } catch (Exception ignored) { }
-            wifiStatus.setText(connected ? "● Wi-Fi" : "○ Wi-Fi");
-            wifiStatus.setTextColor(connected ? Color.rgb(74, 210, 130) : Color.rgb(145, 145, 150));
+            wifiStatus.setText(connected ? "●  Wi-Fi" : "○  Wi-Fi");
+            wifiStatus.setTextColor(connected ? Color.rgb(76, 220, 145) : MUTED);
         }
         if (bluetoothStatus != null) {
-            boolean enabled = false;
-            boolean connected = false;
+            boolean enabled = false, connected = false;
             try {
                 BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
                 enabled = adapter != null && adapter.isEnabled();
                 if (enabled) {
                     connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
-                            || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED;
+                            || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+                            || adapter.getProfileConnectionState(BluetoothProfile.HEALTH) == BluetoothProfile.STATE_CONNECTED;
                 }
             } catch (Exception ignored) { }
-            bluetoothStatus.setText(connected ? "● Bluetooth" : enabled ? "◐ Bluetooth" : "○ Bluetooth");
-            bluetoothStatus.setTextColor(connected ? Color.rgb(74, 210, 130) :
-                    enabled ? Color.rgb(245, 190, 70) : Color.rgb(145, 145, 150));
+            bluetoothStatus.setText(connected ? "●  Bluetooth" : enabled ? "◐  Bluetooth" : "○  Bluetooth");
+            bluetoothStatus.setTextColor(connected ? Color.rgb(76, 220, 145)
+                    : enabled ? Color.rgb(255, 190, 72) : MUTED);
         }
     }
 
     private void openSettings() {
         try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
-        catch (Exception ignored) { }
-    }
-
-    private void showAbout() {
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("HY320 Launcher")
-                .setMessage("Interface leve para seu projetor HY320 Mini.")
-                .setPositiveButton("OK", null).show();
+        catch (Exception e) { Toast.makeText(this, "Configurações indisponíveis.", Toast.LENGTH_SHORT).show(); }
     }
 
     private void updateClock() {
-        if (clock != null) {
-            clock.setText(new SimpleDateFormat("HH:mm  •  dd/MM EEE", new Locale("pt", "BR"))
-                    .format(new Date()));
-        }
+        Date now = new Date();
+        if (clock != null) clock.setText(new SimpleDateFormat("HH:mm", Locale.getDefault()).format(now));
+        if (date != null) date.setText(new SimpleDateFormat("EEEE, dd 'de' MMMM", new Locale("pt", "BR")).format(now));
     }
 
     private int dp(int value) {
