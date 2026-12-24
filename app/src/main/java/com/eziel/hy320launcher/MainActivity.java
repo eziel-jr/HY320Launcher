@@ -2,6 +2,8 @@ package com.eziel.hy320launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.role.RoleManager;
+import android.net.Uri;
 import android.bluetooth.BluetoothA2dp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothHeadset;
@@ -59,6 +61,7 @@ public class MainActivity extends Activity {
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
     private boolean receiverRegistered;
+    private boolean setupDialogShown;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
         @Override public void run() { updateClock(); handler.postDelayed(this, 1000); }
@@ -80,6 +83,7 @@ public class MainActivity extends Activity {
         handler.post(clockTick);
         registerStateUpdates();
         updateConnectionIndicators();
+        handler.postDelayed(() -> showSetupDialogIfNeeded(), 900);
     }
 
     @Override protected void onResume() {
@@ -150,7 +154,7 @@ public class MainActivity extends Activity {
         bluetoothStatus = topPill("ᛒ", "Bluetooth");
         controls.addView(bluetoothStatus, pillParams(8));
         TextView settings = topPill("⚙", "Settings");
-        settings.setOnClickListener(v -> openSettings());
+        settings.setOnClickListener(v -> showSetupDialog());
         controls.addView(settings, pillParams(0));
         header.addView(controls, new LinearLayout.LayoutParams(-2, dp(56)));
         page.addView(header, new LinearLayout.LayoutParams(-1, dp(122)));
@@ -446,6 +450,73 @@ public class MainActivity extends Activity {
             bluetoothStatus.setText((connected ? "●" : enabled ? "◐" : "○") + "  Bluetooth");
             bluetoothStatus.setTextColor(connected ? Color.rgb(100, 237, 171)
                     : enabled ? Color.rgb(255, 194, 92) : Color.rgb(220, 229, 240));
+        }
+    }
+
+    private void showSetupDialogIfNeeded() {
+        if (setupDialogShown) return;
+        boolean overlayNeeded = !Settings.canDrawOverlays(this);
+        boolean homeNeeded = !isDefaultHome();
+        if (overlayNeeded || homeNeeded) showSetupDialog();
+    }
+
+    private boolean isDefaultHome() {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+            return roles != null && roles.isRoleHeld(RoleManager.ROLE_HOME);
+        }
+        Intent home = new Intent(Intent.ACTION_MAIN);
+        home.addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo resolved = getPackageManager().resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY);
+        return resolved != null && resolved.activityInfo != null
+                && getPackageName().equals(resolved.activityInfo.packageName);
+    }
+
+    private void showSetupDialog() {
+        setupDialogShown = true;
+        String overlay = Settings.canDrawOverlays(this) ? "Sobreposição: permitida" : "Permitir sobreposição";
+        String home = isDefaultHome() ? "Tela inicial: já definida" : "Definir como tela inicial";
+        new AlertDialog.Builder(this)
+                .setTitle("Configuração do HY320 Launcher")
+                .setMessage("Configure o launcher para funcionar melhor. O Android solicitará sua confirmação.")
+                .setPositiveButton(home, (dialog, which) -> requestDefaultHome())
+                .setNeutralButton(overlay, (dialog, which) -> requestOverlayPermission())
+                .setNegativeButton("Agora não", null)
+                .show();
+    }
+
+    private void requestOverlayPermission() {
+        if (Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "A permissão de sobreposição já está ativa.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Abra as permissões especiais nas configurações do Android.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void requestDefaultHome() {
+        if (isDefaultHome()) {
+            Toast.makeText(this, "O HY320 Launcher já é a tela inicial padrão.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                RoleManager roles = (RoleManager) getSystemService(ROLE_SERVICE);
+                if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), 4102);
+                    return;
+                }
+            }
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            startActivity(Intent.createChooser(home, "Escolher tela inicial"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir a seleção da tela inicial. Verifique os aplicativos padrão nas configurações.", Toast.LENGTH_LONG).show();
         }
     }
 
